@@ -507,12 +507,12 @@ int main(int, char**) {
 		// Main window:
 		{
 			const bool THREAD_IS_WORKING = thread_func_speech_working.load();
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 			int window_width, window_height;
 			glfwGetWindowSize(window, &window_width, &window_height);
-			ImGui::Begin("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-			ImGui::SetWindowPos(ImVec2(0, 0));
-			ImGui::SetWindowSize("Main Window", ImVec2(window_width, window_height));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+			ImGui::SetNextWindowPos(ImVec2(0, 0));
+			ImGui::SetNextWindowSize(ImVec2(window_width, window_height));
+			ImGui::Begin("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
 			const ImVec2 ImageButtonSize = { ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight() };
 
 			if (ImGui::BeginTabBar("MainTabBar", 0)) {
@@ -523,7 +523,7 @@ int main(int, char**) {
 					tab_flags[idx] |= ImGuiTabItemFlags_SetSelected;
 					set_startup_tab = false;
 				}
-				const ImGuiTableFlags table_flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_PadOuterX;
+				constexpr ImGuiTableFlags table_flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_PadOuterX;
 
 				if (ImGui::BeginTabItem("Execute", nullptr, tab_flags[0])) {
 					if (ImGui::BeginTable("Execute##table1", 4, table_flags)) {
