@@ -56,7 +56,8 @@ std::string inputFileName_toCommentToSpeechName(const char* name, const char* co
 std::string inputFileName_toCommentToSpeechName_getFileExplorerName(const char* name, const char* container, bool audio_only);
 std::string inputFileName_toVideoSettingsName(const char* name);
 
-int system_helper(const char* command, bool no_cmd);
+// Writes stdout into output and null-terminates it, if supplied
+int system_helper(const char* command, char* output, size_t output_size);
 int SpawnDebugConsole();
 
 } // namespace ARVT

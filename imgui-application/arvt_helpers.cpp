@@ -1,5 +1,4 @@
 #include "arvt_helpers.h"
-#include <cstdlib> //system()
 #include <cstring> //strncpy
 #include <fstream>
 #include <filesystem>
@@ -14,9 +13,9 @@
 #include <Windows.h>
 #else
 #include <thread> //maybe <spawn.h>
+#include <cstdio> //popen()/pclose(), fgets()/fread()
 #include "program_data.h" //findIdxOfAutoFileExplorerCmd()
 #endif
-#include <cstdio> //popen/pclose, fgets
 
 namespace ARVT {
 
@@ -26,6 +25,7 @@ int readPipeIntoString(const char* cmd, std::vector<std::string>& lines) {
 #ifdef _WIN32
 
 	//partially adapted from https://learn.microsoft.com/en-us/windows/win32/ProcThread/creating-a-child-process-with-redirected-input-and-output
+	//and https://learn.microsoft.com/en-us/windows/win32/procthread/creating-processes
 
 	// Pipe creation:
 
@@ -58,14 +58,11 @@ int readPipeIntoString(const char* cmd, std::vector<std::string>& lines) {
 	BOOL bSuccess = CreateProcess(
 		NULL,
 		(TCHAR*)cmd,
-		NULL,
-		NULL,
-		TRUE,               // Inherit handles, needed to read through the pipe (the entire point of this Windows-specific codepath)
+		NULL, NULL,
+		TRUE,
 		CREATE_NO_WINDOW,
-		NULL,
-		NULL,
-		&si,
-		&pi
+		NULL, NULL,
+		&si, &pi
 	);
 
 	CloseHandle(hWrite);
@@ -156,20 +153,20 @@ int readPipeIntoString(const char* cmd, std::vector<std::string>& lines) {
 		lines.push_back(cumulative_output);
 	}
 
+	DWORD exitCode;
+	GetExitCodeProcess(pi.hProcess, &exitCode);
+
 	CloseHandle(hRead);
 	CloseHandle(pi.hThread);
 	CloseHandle(pi.hProcess);
 
-	return 0;
+	// There's not really a need to get the exit code because it's done its job by now
+	return (int)exitCode;
 
 #else
 // Version for normal OSes
 
-	#ifdef _WIN32
-	FILE* pipe = _popen(cmd, "rt");
-	#else
 	FILE* pipe = popen(cmd, "r");
-	#endif
 	if (pipe == NULL) {
 		return 1;
 	}
@@ -186,11 +183,7 @@ int readPipeIntoString(const char* cmd, std::vector<std::string>& lines) {
 		}
 	}
 
-	#ifdef _WIN32
-	_pclose(pipe);
-	#else
 	pclose(pipe);
-	#endif
 	return 0;
 
 #endif
@@ -265,56 +258,119 @@ std::string inputFileName_toVideoSettingsName(const char* name) {
 	return std::string(name) + ".ini";
 }
 
-//helper function using WinAPI to not spawn a new command prompt
-int system_helper(const char* command, bool no_cmd) {
+// This was mostly copied from readPipeIntoString()
+int system_helper(const char* command, char* output, size_t output_size) {
 	#ifdef _WIN32
-	//mostly copied from https://learn.microsoft.com/en-us/windows/win32/procthread/creating-processes
-	if (no_cmd) {
-		STARTUPINFO si;
-		PROCESS_INFORMATION pi;
 
-		memset(&si, 0, sizeof(si));
-		si.cb = sizeof(si);
-		memset(&pi, 0, sizeof(pi));
+	// Pipe creation:
 
-		if( !CreateProcess( NULL,
-			(TCHAR*) command,
-			NULL,
-			NULL,
-			FALSE,
-			CREATE_NO_WINDOW,  // the entire point of this helper function
-			NULL,
-			NULL,
-			&si,
-			&pi ))
-		{
-			//failed
-			return 1;
-		}
+	HANDLE hRead, hWrite;
+	SECURITY_ATTRIBUTES sa;
+	sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+	sa.lpSecurityDescriptor = NULL;
+	sa.bInheritHandle = TRUE;
 
-		WaitForSingleObject( pi.hProcess, INFINITE );
-		DWORD exitCode;
-		GetExitCodeProcess(pi.hProcess, &exitCode);
-
-		CloseHandle( pi.hProcess );
-		CloseHandle( pi.hThread );
-
-		return (int)exitCode;
-	} else {
-		return system(command);
+	if (!CreatePipe(&hRead, &hWrite, &sa, 0)) {
+		return 1;
 	}
-	#else
-	//TODO
-	return system(command);
-	#endif
-}
+	// Not necessary to make the read handle not inheritable, but the example code does
+	SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
 
-int SpawnDebugConsole() {
-	#ifdef _WIN32
-	return !AllocConsole();
+	// Process creation:
+
+	PROCESS_INFORMATION pi;
+	memset(&pi, 0, sizeof(pi));
+
+	STARTUPINFO si;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESTDHANDLES; // | STARTF_USESHOWWINDOW
+	si.hStdOutput = hWrite;
+	si.hStdError = GetStdHandle(STD_ERROR_HANDLE); // Pass stderr to the terminal
+	si.hStdInput  = NULL;
+	// si.wShowWindow = SW_HIDE; // unnecessary
+
+	BOOL bSuccess = CreateProcess(
+		NULL,
+		(TCHAR*) command,
+		NULL, NULL,
+		TRUE,
+		// I don't know why there must be a window created to pass along stderr... it shouldn't be like that
+		si.hStdError == NULL ? CREATE_NO_WINDOW : 0,
+		NULL, NULL,
+		&si, &pi
+	);
+
+	CloseHandle(hWrite);
+	if (!bSuccess) {
+		CloseHandle(hRead);
+		return 1;
+	}
+
+	// Read from pipe:
+
+	if (output && output_size > 0) {
+		DWORD totalBytesRead = 0;
+		DWORD bytesRead;
+		while (totalBytesRead < output_size-1) {
+			bSuccess = ReadFile(hRead, output + totalBytesRead, output_size-1 - totalBytesRead, &bytesRead, NULL);
+			if (!bSuccess || bytesRead == 0) {
+				break;
+			}
+			totalBytesRead += bytesRead;
+		}
+		output[totalBytesRead] = '\0';
+	}
+
+	// Drain output; Windows doesn't care if there's leftover bytes, but the pipe is still written to and has a finite buffer, so Python can hang trying to write
+	DWORD bytesRead;
+	do {
+		// This is slower than fread() because FILE* has an internal buffer, but what can you do
+		char c[512];
+		bSuccess = ReadFile(hRead, c, std::size(c), &bytesRead, NULL);
+	} while (!(!bSuccess || bytesRead == 0));
+
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	DWORD exitCode;
+	GetExitCodeProcess(pi.hProcess, &exitCode);
+
+	CloseHandle(hRead);
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
+
+	return (int)exitCode;
+
 	#else
-	//TODO
-	return 1;
+
+	// Create pipe:
+
+	FILE* pipe = popen(command, "r");
+	if (pipe == NULL) {
+		return 1;
+	}
+
+	// Read from pipe:
+
+	if (output && output_size > 0) {
+		size_t totalBytesRead = 0;
+		size_t bytesRead;
+		while (totalBytesRead < output_size-1) {
+			bytesRead = fread(output + totalBytesRead, 1, output_size-1 - totalBytesRead, pipe);
+			if (bytesRead == 0) {
+				break;
+			}
+			totalBytesRead += bytesRead;
+		}
+		output[totalBytesRead] = '\0';
+	}
+
+	// Drain output, otherwise the pipe is killed and the return code won't be 0
+	char c;
+	while (fread(&c, 1, 1, pipe)) {}
+
+	int ret = pclose(pipe);
+	return ret;
+
 	#endif
 }
 
@@ -372,7 +428,7 @@ int revealFileExplorer(const char* path, const ProgramData& pdata) {
 	std::replace(windows_stupid_backslash_requirement.begin(), windows_stupid_backslash_requirement.end(), '/', '\\');
 	std::string command = "explorer /select, \"" + windows_stupid_backslash_requirement + "\"";
 	//explorer.exe will always return 1: https://github.com/microsoft/WSL/issues/6565
-	system_helper(command.c_str(), true);
+	system_helper(command.c_str(), nullptr, 0);
 	return 0;
 	(void)pdata;
 
@@ -389,19 +445,19 @@ int revealFileExplorer(const char* path, const ProgramData& pdata) {
 	const std::string fileExplorerCmd = std::string(ProgramData::fileExplorerCmdArray_exe[cmd_idx]);
 	if (cmd_idx == 0) [[unlikely]] {
 		// Shouldn't happen due to above condition, but just in case:
-		system_helper((fileExplorerCmd + " \"" + path + "\"").c_str(), true);
+		system_helper((fileExplorerCmd + " \"" + path + "\"").c_str(), nullptr, 0);
 		return 1;
 	} else if (cmd_idx == 1) {
 		// Open on the folder
 		std::string temp_path = std::string(path);
 		size_t pos = temp_path.find_last_of("/");
 		temp_path = temp_path.substr(0, pos);
-		return system_helper((fileExplorerCmd + " \"" + temp_path + "\"").c_str(), true);
+		return system_helper((fileExplorerCmd + " \"" + temp_path + "\"").c_str(), nullptr, 0);
 	} else {
 		// On some distros/DEs/file managers, this is blocking, so do it on a new thread just in case
 		std::string cmd = fileExplorerCmd + " \"" + path + "\"";
 		std::thread t([cmd] { //just [=] works too
-			ARVT::system_helper(cmd.c_str(), true);
+			ARVT::system_helper(cmd.c_str(), nullptr, 0);
 		});
 		t.detach();
 		return 0; //assume it worked
@@ -438,13 +494,13 @@ int revealFileExplorer_folderOnly(const char* path) {
 	std::string windows_stupid_backslash_requirement = std::string(folderpath);
 	std::replace(windows_stupid_backslash_requirement.begin(), windows_stupid_backslash_requirement.end(), '/', '\\');
 	std::string command = "explorer \"" + windows_stupid_backslash_requirement + "\""; //no /select
-	system_helper(command.c_str(), true);
+	system_helper(command.c_str(), nullptr, 0);
 	return 0;
 
 	#else
 
 	const std::string fileExplorerCmd = std::string(ProgramData::fileExplorerCmdArray_exe[1]); //xdg-open
-	return system_helper((fileExplorerCmd + " \"" + folderpath + "\"").c_str(), true);
+	return system_helper((fileExplorerCmd + " \"" + folderpath + "\"").c_str(), nullptr, 0);
 
 	#endif
 }
@@ -520,7 +576,7 @@ int call_comment_splitter(const ProgramData& pdata) {
 	}
 	#endif
 
-	return system_helper(command.c_str(), true);
+	return system_helper(command.c_str(), nullptr, 0);
 }
 
 int call_comment_test_image(const ProgramData& pdata, const ImageData& idata) {
@@ -556,7 +612,7 @@ int call_comment_test_image(const ProgramData& pdata, const ImageData& idata) {
 	}
 	#endif
 
-	return system_helper(command.c_str(), false);
+	return system_helper(command.c_str(), nullptr, 0);
 }
 
 int call_comment_to_speech(const ProgramData& pdata, const ImageData& idata, const AudioData& adata, const VideoData& vdata) {
@@ -611,7 +667,7 @@ int call_comment_to_speech(const ProgramData& pdata, const ImageData& idata, con
 	}
 	#endif
 
-	return system_helper(command.c_str(), false);
+	return system_helper(command.c_str(), nullptr, 0);
 }
 
 } // namespace ARVT
