@@ -58,6 +58,5 @@ std::string inputFileName_toVideoSettingsName(const char* name);
 
 // Writes stdout into output and null-terminates it, if supplied
 int system_helper(const char* command, char* output, size_t output_size, bool* wrote_output);
-int SpawnDebugConsole();
 
 } // namespace ARVT
