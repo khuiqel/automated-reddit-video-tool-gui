@@ -5,6 +5,10 @@ import time
 
 ### INITIALIZATION ###
 
+def print_to_pipe(text):
+	print(text, end='')
+	print(text, file=sys.stderr) # For debugging
+
 SPLIT_CHARS = "".join([".", "!", "\\?"])
 SPLIT_REGEX = "[" + SPLIT_CHARS + r"]+\S*\s+"
 
@@ -19,9 +23,11 @@ parser.add_argument("output_comment_filename")
 args = parser.parse_args()
 
 if (len(args.input_comment_folder) > 0) and ((args.input_comment_folder[-1] != '/') or not os.path.isdir(args.input_comment_folder)):
-	sys.exit("Bad input_comment_folder")
+	print_to_pipe("Bad input_comment_folder")
+	sys.exit(1)
 if (len(args.output_comment_folder) > 0) and ((args.output_comment_folder[-1] != '/') or not os.path.isdir(args.output_comment_folder)):
-	sys.exit("Bad output_comment_folder")
+	print_to_pipe("Bad output_comment_folder")
+	sys.exit(1)
 
 input_file_path = args.input_comment_folder + args.input_comment_filename
 output_file_path = args.output_comment_folder + args.output_comment_filename
@@ -33,13 +39,17 @@ start_time = time.time()
 try:
 	input_file = open(input_file_path, "r", encoding="utf-8")
 except FileNotFoundError:
-	sys.exit("File \"" + input_file_path + "\" not found!")
+	print_to_pipe("File \"" + input_file_path + "\" not found!")
+	sys.exit(1)
 except IsADirectoryError:
-	sys.exit("\"" + input_file_path + "\" is a directory; could not read")
+	print_to_pipe("\"" + input_file_path + "\" is a directory; could not read")
+	sys.exit(1)
 except PermissionError:
-	sys.exit("Could not read \"" + input_file_path + "\" due to permissions granted!")
+	print_to_pipe("Could not read \"" + input_file_path + "\" due to permissions granted!")
+	sys.exit(1)
 except Exception as e:
-	sys.exit("Other error while reading file \"" + input_file_path + "\": " + str(e))
+	print_to_pipe("Other error while reading file \"" + input_file_path + "\": " + str(e))
+	sys.exit(1)
 
 file_text = input_file.read().rstrip()
 input_file.close()
@@ -91,4 +101,4 @@ output_file.close()
 ### FINISH ###
 
 end_time = time.time()
-print(f"Split text in {(end_time - start_time):.3f}s")
+print_to_pipe(f"Split text in {(end_time - start_time):.3f}s")

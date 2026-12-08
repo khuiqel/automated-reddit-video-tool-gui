@@ -3,13 +3,12 @@
 #include <imgui.h>
 
 //see IMGUI_DEMO_MARKER("Examples/Log") for the base code
+template <bool AutoScroll>
 struct ARVT_Logger {
 	ImGuiTextBuffer Buf;
-	bool AutoScroll;
 
-	ARVT_Logger(bool scrollToBottom) {
+	ARVT_Logger() {
 		Clear();
-		AutoScroll = scrollToBottom;
 	}
 
 	void Clear() {
@@ -32,6 +31,9 @@ struct ARVT_Logger {
 		va_end(args);
 	}
 
+	void AddLog(const char* level, const char* type, const char* msg1, const char* msg2) {
+		AddLogSpecific("[%06.2fs] %s %s: %s %s\n", ImGui::GetTime(), level, type, msg1, msg2);
+	}
 	void AddLog(const char* level, const char* type, const char* msg) {
 		AddLogSpecific("[%06.2fs] %s %s: %s\n", ImGui::GetTime(), level, type, msg);
 	}

@@ -6,6 +6,10 @@ import platform
 
 ### INITIALIZATION ###
 
+def print_to_pipe(text):
+	print(text, end='')
+	print(text, file=sys.stderr) # For debugging
+
 audioProgramLookup = None
 MAGICK_CMD = None
 if platform.system() == "Windows":
@@ -17,8 +21,9 @@ if platform.system() == "Windows":
 	}
 	MAGICK_CMD = "magick"
 elif platform.system() == "Darwin":
-	sys.exit("Mac OS not supported")
-elif platform.system() in ["Linux", "FreeBSD", "OpenBSD", "NetBSD", "Haiku"]:
+	print_to_pipe("Mac OS not supported")
+	sys.exit(1)
+elif platform.system() in ["Linux", "FreeBSD", "OpenBSD", "NetBSD", "DragonFly", "Haiku"]:
 	audioProgramLookup = {
 		"eSpeak":    "espeak",
 		"eSpeak NG": "espeak-ng",
@@ -26,7 +31,8 @@ elif platform.system() in ["Linux", "FreeBSD", "OpenBSD", "NetBSD", "Haiku"]:
 	MAGICK_CMD = "magick"
 else:
 	# Jython and mobile devices
-	sys.exit("Unknown/unsupported platform")
+	print_to_pipe("Unknown/unsupported platform")
+	sys.exit(1)
 # checking the OS can also be done with os.uname().sysname
 
 textAlignmentArgsLookup = {
@@ -172,13 +178,17 @@ parser.add_argument("faststart_flag")
 args = parser.parse_args()
 
 if (len(args.input_text_folder) > 0) and ((args.input_text_folder[-1] != '/') or not os.path.isdir(args.input_text_folder)):
-	sys.exit("Bad input_text_folder")
+	print_to_pipe("Bad input_text_folder")
+	sys.exit(1)
 if (len(args.output_mp4_folder) > 0) and ((args.output_mp4_folder[-1] != '/') or not os.path.isdir(args.output_mp4_folder)):
-	sys.exit("Bad output_mp4_folder")
+	print_to_pipe("Bad output_mp4_folder")
+	sys.exit(1)
 if (args.temp_folder is not None) and (len(args.temp_folder) > 0) and ((args.temp_folder[-1] != '/') or not os.path.isdir(args.temp_folder)):
-	sys.exit("Bad temp_folder")
+	print_to_pipe("Bad temp_folder")
+	sys.exit(1)
 if args.output_mp4_filenames.find('$') == -1:
-	sys.exit("Bad output vid file names")
+	print_to_pipe("Bad output vid file names")
+	sys.exit(1)
 
 
 
@@ -329,13 +339,17 @@ start_time = time.time()
 try:
 	input_image_text_file = open(input_image_text_file_path, "r", encoding="utf-8")
 except FileNotFoundError:
-	sys.exit("File \"" + input_image_text_file_path + "\" not found!")
+	print_to_pipe("File \"" + input_image_text_file_path + "\" not found!")
+	sys.exit(1)
 except IsADirectoryError:
-	sys.exit("\"" + input_image_text_file_path + "\" is a directory; could not read")
+	print_to_pipe("\"" + input_image_text_file_path + "\" is a directory; could not read")
+	sys.exit(1)
 except PermissionError:
-	sys.exit("Could not read \"" + input_image_text_file_path + "\" due to permissions granted!")
+	print_to_pipe("Could not read \"" + input_image_text_file_path + "\" due to permissions granted!")
+	sys.exit(1)
 except Exception as e:
-	sys.exit("Other error while reading file \"" + input_image_text_file_path + "\": " + str(e))
+	print_to_pipe("Other error while reading file \"" + input_image_text_file_path + "\": " + str(e))
+	sys.exit(1)
 
 image_text_file_lines = input_image_text_file.readlines()
 input_image_text_file.close()
@@ -345,13 +359,17 @@ if input_speech_text_file_path is not None:
 	try:
 		input_speech_text_file = open(input_speech_text_file_path, "r", encoding="utf-8")
 	except FileNotFoundError:
-		sys.exit("File \"" + input_speech_text_file_path + "\" not found!")
+		print_to_pipe("File \"" + input_speech_text_file_path + "\" not found!")
+		sys.exit(1)
 	except IsADirectoryError:
-		sys.exit("\"" + input_speech_text_file_path + "\" is a directory; could not read")
+		print_to_pipe("\"" + input_speech_text_file_path + "\" is a directory; could not read")
+		sys.exit(1)
 	except PermissionError:
-		sys.exit("Could not read \"" + input_speech_text_file_path + "\" due to permissions granted!")
+		print_to_pipe("Could not read \"" + input_speech_text_file_path + "\" due to permissions granted!")
+		sys.exit(1)
 	except Exception as e:
-		sys.exit("Other error while reading file \"" + input_speech_text_file_path + "\": " + str(e))
+		print_to_pipe("Other error while reading file \"" + input_speech_text_file_path + "\": " + str(e))
+		sys.exit(1)
 
 	speech_text_file_lines = input_speech_text_file.readlines()
 	input_speech_text_file.close()
@@ -359,7 +377,8 @@ else:
 	speech_text_file_lines = image_text_file_lines
 
 if len(image_text_file_lines) != len(speech_text_file_lines):
-	sys.exit("Lines in image text file and speech text file don't match")
+	print_to_pipe("Lines in image text file and speech text file don't match")
+	sys.exit(1)
 
 
 
@@ -367,7 +386,8 @@ video_replacement_set = set() # {} is a dictionary
 for nums in args.video_replacement_numbers[1:].split(","): # Prepended with "_" to please argparse
 	numRange = nums.split("-")
 	if len(numRange) > 2:
-		sys.exit("Bad video replacement list")
+		print_to_pipe("Bad video replacement list")
+		sys.exit(1)
 	if len(numRange) == 1:
 		# no hyphen
 		try:
@@ -427,7 +447,8 @@ for i in range(len(image_text_file_lines)):
 		os.remove(gen_output_wav_temp_file_path(files_count)+".txt")
 
 		if result.returncode:
-			sys.exit("ERROR: Could not generate the audio file for video " + str(files_count))
+			print_to_pipe("ERROR: Could not generate the audio file for video " + str(files_count))
+			sys.exit(1)
 
 		if AUDIO_ONLY:
 			replaced_files_count += file_already_exists
@@ -443,7 +464,8 @@ for i in range(len(image_text_file_lines)):
 
 			if result.returncode:
 				os.remove(gen_output_wav_file_path(files_count))
-				sys.exit("ERROR: Could not generate the image file for video " + str(files_count))
+				print_to_pipe("ERROR: Could not generate the image file for video " + str(files_count))
+				sys.exit(1)
 
 			# Video:
 			file_already_exists = os.path.exists(gen_output_vid_file_path(files_count))
@@ -457,7 +479,8 @@ for i in range(len(image_text_file_lines)):
 				# Possible for the video and image (and maybe audio) files to get created on error; not sure if they should be removed
 				#if os.path.exists(gen_output_vid_file_path(files_count)):
 				#	os.remove(gen_output_vid_file_path(files_count))
-				sys.exit("ERROR: Could not generate the video file for video " + str(files_count))
+				print_to_pipe("ERROR: Could not generate the video file for video " + str(files_count))
+				sys.exit(1)
 
 			replaced_files_count += file_already_exists
 			created_files_count += not file_already_exists
@@ -467,4 +490,4 @@ for i in range(len(image_text_file_lines)):
 ### FINISH ###
 
 end_time = time.time()
-print(f"Created {created_files_count} videos and replaced {replaced_files_count} videos in {(end_time - start_time):.3f}s")
+print_to_pipe(f"Created {created_files_count} videos and replaced {replaced_files_count} videos in {(end_time - start_time):.3f}s")

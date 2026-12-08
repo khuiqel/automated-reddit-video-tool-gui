@@ -40,9 +40,9 @@ int revealFileExplorer_folderOnly(const char* path); //requires the folder name 
 int getListOfOldFiles(const char* dir, int hourCount, std::vector<std::string>& deleteFileList, const char* const* extensions = nullptr, size_t extensionCount = 0); //extension requires the '.'
 int deleteAllOldFiles(const std::vector<std::string>& fileList); //no undo!
 
-int call_comment_splitter(const ProgramData& pdata);
-int call_comment_test_image(const ProgramData& pdata, const ImageData& idata);
-int call_comment_to_speech(const ProgramData& pdata, const ImageData& idata, const AudioData& adata, const VideoData& vdata);
+int call_comment_splitter(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata);
+int call_comment_test_image(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata, const ImageData& idata);
+int call_comment_to_speech(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata, const ImageData& idata, const AudioData& adata, const VideoData& vdata);
 
 
 
@@ -57,7 +57,7 @@ std::string inputFileName_toCommentToSpeechName_getFileExplorerName(const char* 
 std::string inputFileName_toVideoSettingsName(const char* name);
 
 // Writes stdout into output and null-terminates it, if supplied
-int system_helper(const char* command, char* output, size_t output_size);
+int system_helper(const char* command, char* output, size_t output_size, bool* wrote_output);
 int SpawnDebugConsole();
 
 } // namespace ARVT

@@ -28,8 +28,8 @@ AudioData adata;
 VideoData vdata;
 ProgramData pdata;
 
-ARVT_Logger global_log(true);
-ARVT_Logger deleteFileLogger(false);
+ARVT_Logger<true> global_log;
+ARVT_Logger<false> deleteFileLogger;
 
 static inline bool mergeIconFontToCurrentFont() {
 	ImFontConfig config; config.Flags |= ImFontFlags_NoLoadError;
@@ -262,16 +262,22 @@ std::atomic_bool thread_func_speech_working = false;
  * Update: std::ref() could be used instead instead of pointers
  */
 static void thread_func_speech(const ProgramData* pdata, const ImageData* idata, const AudioData* adata, const VideoData* vdata) {
-	int result = ARVT::call_comment_to_speech(*pdata, *idata, *adata, *vdata);
-	thread_func_speech_working.store(false);
-	//return result;
+	char message[1024];
+	bool wrote;
+	int result = ARVT::call_comment_to_speech(message, std::size(message), &wrote, *pdata, *idata, *adata, *vdata);
 
 	// Logging here is a race condition... but it doesn't really matter
 	if (result) {
-		global_log.AddLog("[error]", "Video", "Encountered an error when making the videos");
+		if (wrote) {
+			global_log.AddLog("[error]", "Video", "Encountered an error when making the videos");
+		} else {
+			global_log.AddLog("[error]", "Video", "Encountered an error when making the videos:", message);
+		}
 	} else {
-		global_log.AddLog("[info]", "Video", ("Successfully created videos " + std::string((*pdata).evaluated_output_speech_path)).c_str());
+		global_log.AddLog("[info]", "Video", message, ("| Wrote " + std::string((*pdata).evaluated_output_speech_path)).c_str());
 	}
+	thread_func_speech_working.store(false);
+	//return result;
 }
 
 static void glfw_error_callback(int error, const char* description) {
@@ -761,15 +767,21 @@ int main(int, char**) {
 						ImGui::InputText("##Test Image Path", pdata.evaluated_test_image_path, std::size(pdata.evaluated_test_image_path), ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_ElideLeft);
 
 						if (ImGui::Button("Create " ICON_FA_ARROW_RIGHT, ImVec2(-FLT_MIN, 0.0f))) {
-							int result = ARVT::call_comment_test_image(pdata, idata);
+							char message[1024];
+							bool wrote;
+							int result = ARVT::call_comment_test_image(message, std::size(message), &wrote, pdata, idata);
 							if (result) {
-								global_log.AddLog("[error]", "Image", "Encountered an error when making the test image");
+								if (wrote) {
+									global_log.AddLog("[error]", "Image", "Encountered an error when making the test image:", message);
+								} else {
+									global_log.AddLog("[error]", "Image", "Encountered an error when making the test image");
+								}
 								global_state.createdTestImage_texture = global_state.createdTestImage_width = global_state.createdTestImage_height = 0;
 							} else {
-								global_log.AddLog("[info]", "Image", ("Successfully created test image " + std::string(pdata.evaluated_test_image_path)).c_str());
+								global_log.AddLog("[info]", "Image", message, ("| Wrote " + std::string(pdata.evaluated_test_image_path)).c_str());
 								ret = ImGuiHelpers::LoadTextureFromFile(pdata.evaluated_test_image_path, &global_state.createdTestImage_texture, &global_state.createdTestImage_width, &global_state.createdTestImage_height);
 								if (!ret) {
-									global_log.AddLog("[error]", "Image", "Could not load test image");
+									global_log.AddLog("[warn]", "Image", "Could not load test image");
 									global_state.createdTestImage_texture = global_state.createdTestImage_width = global_state.createdTestImage_height = 0;
 								}
 							}
@@ -837,13 +849,19 @@ int main(int, char**) {
 						if (!filenameIsLocked) { ImGui::BeginDisabled(); }
 
 						if (ImGui::Button("Split!", ImVec2(-FLT_MIN, 0.0f))) {
-							int result = ARVT::call_comment_splitter(pdata);
+							char message[1024];
+							bool wrote;
+							int result = ARVT::call_comment_splitter(message, std::size(message), &wrote, pdata);
 							if (result) {
 								strcpy(pdata.input_split_1_data, "error");
 								global_state.input_split_1_data_is_bad = true;
-								global_log.AddLog("[error]", "Splitter", "Encountered an error when splitting the input file");
+								if (wrote) {
+									global_log.AddLog("[error]", "Splitter", "Encountered an error when splitting the input file:", message);
+								} else {
+									global_log.AddLog("[error]", "Splitter", "Encountered an error when splitting the input file");
+								}
 							} else {
-								global_log.AddLog("[info]", "Splitter", ("Successfully split " + std::string(pdata.evaluated_input_file_name)).c_str());
+								global_log.AddLog("[info]", "Splitter", message, ("| Wrote " + std::string(pdata.evaluated_input_file_name)).c_str());
 								int result = ARVT::copyFileToCStr((pdata.get_input_splits_path() + ARVT::inputFileName_toCommentTestImageName_Text(pdata.the_file_input_name)).c_str(), pdata.input_split_1_data, std::size(pdata.input_split_1_data));
 								if (result) {
 									strcpy(pdata.input_split_1_data, "error reading");

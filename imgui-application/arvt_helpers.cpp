@@ -259,7 +259,7 @@ std::string inputFileName_toVideoSettingsName(const char* name) {
 }
 
 // This was mostly copied from readPipeIntoString()
-int system_helper(const char* command, char* output, size_t output_size) {
+int system_helper(const char* command, char* output, size_t output_size, bool* wrote_output) {
 	#ifdef _WIN32
 
 	// Pipe creation:
@@ -271,6 +271,7 @@ int system_helper(const char* command, char* output, size_t output_size) {
 	sa.bInheritHandle = TRUE;
 
 	if (!CreatePipe(&hRead, &hWrite, &sa, 0)) {
+		if (wrote_output) { *wrote_output = false; }
 		return 1;
 	}
 	// Not necessary to make the read handle not inheritable, but the example code does
@@ -304,6 +305,7 @@ int system_helper(const char* command, char* output, size_t output_size) {
 	CloseHandle(hWrite);
 	if (!bSuccess) {
 		CloseHandle(hRead);
+		if (wrote_output) { *wrote_output = false; }
 		return 1;
 	}
 
@@ -338,6 +340,7 @@ int system_helper(const char* command, char* output, size_t output_size) {
 	CloseHandle(pi.hProcess);
 	CloseHandle(pi.hThread);
 
+	if (output && output_size > 0 && wrote_output) { *wrote_output = true; }
 	return (int)exitCode;
 
 	#else
@@ -428,7 +431,7 @@ int revealFileExplorer(const char* path, const ProgramData& pdata) {
 	std::replace(windows_stupid_backslash_requirement.begin(), windows_stupid_backslash_requirement.end(), '/', '\\');
 	std::string command = "explorer /select, \"" + windows_stupid_backslash_requirement + "\"";
 	//explorer.exe will always return 1: https://github.com/microsoft/WSL/issues/6565
-	system_helper(command.c_str(), nullptr, 0);
+	system_helper(command.c_str(), nullptr, 0, nullptr);
 	return 0;
 	(void)pdata;
 
@@ -445,19 +448,19 @@ int revealFileExplorer(const char* path, const ProgramData& pdata) {
 	const std::string fileExplorerCmd = std::string(ProgramData::fileExplorerCmdArray_exe[cmd_idx]);
 	if (cmd_idx == 0) [[unlikely]] {
 		// Shouldn't happen due to above condition, but just in case:
-		system_helper((fileExplorerCmd + " \"" + path + "\"").c_str(), nullptr, 0);
+		system_helper((fileExplorerCmd + " \"" + path + "\"").c_str(), nullptr, 0, nullptr);
 		return 1;
 	} else if (cmd_idx == 1) {
 		// Open on the folder
 		std::string temp_path = std::string(path);
 		size_t pos = temp_path.find_last_of("/");
 		temp_path = temp_path.substr(0, pos);
-		return system_helper((fileExplorerCmd + " \"" + temp_path + "\"").c_str(), nullptr, 0);
+		return system_helper((fileExplorerCmd + " \"" + temp_path + "\"").c_str(), nullptr, 0, nullptr);
 	} else {
 		// On some distros/DEs/file managers, this is blocking, so do it on a new thread just in case
 		std::string cmd = fileExplorerCmd + " \"" + path + "\"";
 		std::thread t([cmd] { //just [=] works too
-			ARVT::system_helper(cmd.c_str(), nullptr, 0);
+			ARVT::system_helper(cmd.c_str(), nullptr, 0, nullptr);
 		});
 		t.detach();
 		return 0; //assume it worked
@@ -494,13 +497,13 @@ int revealFileExplorer_folderOnly(const char* path) {
 	std::string windows_stupid_backslash_requirement = std::string(folderpath);
 	std::replace(windows_stupid_backslash_requirement.begin(), windows_stupid_backslash_requirement.end(), '/', '\\');
 	std::string command = "explorer \"" + windows_stupid_backslash_requirement + "\""; //no /select
-	system_helper(command.c_str(), nullptr, 0);
+	system_helper(command.c_str(), nullptr, 0, nullptr);
 	return 0;
 
 	#else
 
 	const std::string fileExplorerCmd = std::string(ProgramData::fileExplorerCmdArray_exe[1]); //xdg-open
-	return system_helper((fileExplorerCmd + " \"" + folderpath + "\"").c_str(), nullptr, 0);
+	return system_helper((fileExplorerCmd + " \"" + folderpath + "\"").c_str(), nullptr, 0, nullptr);
 
 	#endif
 }
@@ -560,7 +563,7 @@ int deleteAllOldFiles(const std::vector<std::string>& fileList) {
 
 
 
-int call_comment_splitter(const ProgramData& pdata) {
+int call_comment_splitter(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata) {
 	const std::string input_folder = pdata.get_input_comments_path();
 	const std::string output_folder = pdata.get_input_splits_path();
 
@@ -576,10 +579,10 @@ int call_comment_splitter(const ProgramData& pdata) {
 	}
 	#endif
 
-	return system_helper(command.c_str(), nullptr, 0);
+	return system_helper(command.c_str(), output, output_size, wrote_output);
 }
 
-int call_comment_test_image(const ProgramData& pdata, const ImageData& idata) {
+int call_comment_test_image(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata, const ImageData& idata) {
 	const std::string input_folder = pdata.get_input_splits_path();
 	const std::string output_folder = pdata.get_test_images_path();
 	const std::string temp_folder = pdata.get_temporary_file_path();
@@ -612,10 +615,10 @@ int call_comment_test_image(const ProgramData& pdata, const ImageData& idata) {
 	}
 	#endif
 
-	return system_helper(command.c_str(), nullptr, 0);
+	return system_helper(command.c_str(), output, output_size, wrote_output);
 }
 
-int call_comment_to_speech(const ProgramData& pdata, const ImageData& idata, const AudioData& adata, const VideoData& vdata) {
+int call_comment_to_speech(char* output, size_t output_size, bool* wrote_output, const ProgramData& pdata, const ImageData& idata, const AudioData& adata, const VideoData& vdata) {
 	const std::string input_folder = pdata.get_input_splits_path();
 	const std::string output_folder = pdata.get_output_speech_path();
 	const std::string temp_folder = pdata.get_temporary_file_path();
@@ -667,7 +670,7 @@ int call_comment_to_speech(const ProgramData& pdata, const ImageData& idata, con
 	}
 	#endif
 
-	return system_helper(command.c_str(), nullptr, 0);
+	return system_helper(command.c_str(), output, output_size, wrote_output);
 }
 
 } // namespace ARVT
